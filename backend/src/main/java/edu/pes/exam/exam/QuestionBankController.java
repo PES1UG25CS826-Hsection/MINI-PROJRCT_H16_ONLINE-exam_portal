@@ -37,7 +37,7 @@ public class QuestionBankController {
                                   @NotEmpty List<@NotBlank @Size(max=500) String> options,
                                   @NotEmpty List<@NotBlank String> correctAnswers,
                                   @NotNull @jakarta.validation.constraints.DecimalMin("0.01") java.math.BigDecimal points) { }
-    public record LinkRequest(@NotNull @jakarta.validation.constraints.DecimalMin("0.01") java.math.BigDecimal pointsOverride) { }
+    public record LinkRequest(@jakarta.validation.constraints.DecimalMin("0.01") java.math.BigDecimal pointsOverride) { }
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -45,8 +45,14 @@ public class QuestionBankController {
 
     @GetMapping("/questions")
     public List<Map<String,Object>> list(@AuthenticationPrincipal PortalPrincipal user) {
-        String sql="SELECT id,prompt,question_type,options::text,correct_answer::text,points FROM questions WHERE (?='ADMIN' OR author_id=?) ORDER BY created_at DESC";
-        return jdbc.query(sql,(rs,n)->Map.<String,Object>of("id",rs.getObject("id",UUID.class),"prompt",rs.getString("prompt"),"type",rs.getString("question_type"),"options",readList(rs.getString("options")),"correctAnswers",readList(rs.getString("correct_answer")),"points",rs.getBigDecimal("points")),user.role(),user.id());
+        String sql="SELECT q.id,q.prompt,q.question_type,q.options::text options,q.correct_answer::text correct_answer,q.points,q.created_at,(SELECT COUNT(*) FROM exam_questions eq WHERE eq.question_id=q.id) used_in,(SELECT COUNT(*) FROM exam_questions eq JOIN exams e ON e.id=eq.exam_id WHERE eq.question_id=q.id AND (e.status<>'DRAFT' OR EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id))) locked_in FROM questions q WHERE (?='ADMIN' OR q.author_id=?) ORDER BY q.created_at DESC";
+        return jdbc.query(sql,(rs,n)->{
+            Map<String,Object> q=new java.util.LinkedHashMap<>();
+            q.put("id",rs.getObject("id",UUID.class));q.put("prompt",rs.getString("prompt"));q.put("type",rs.getString("question_type"));
+            q.put("options",readList(rs.getString("options")));q.put("correctAnswers",readList(rs.getString("correct_answer")));q.put("points",rs.getBigDecimal("points"));
+            q.put("usedIn",rs.getInt("used_in"));q.put("locked",rs.getInt("locked_in")>0);q.put("createdAt",rs.getTimestamp("created_at").toInstant());
+            return q;
+        },user.role(),user.id());
     }
 
     @PostMapping("/questions")
@@ -54,7 +60,7 @@ public class QuestionBankController {
     public Map<String,Object> create(@Valid @RequestBody QuestionRequest request,@AuthenticationPrincipal PortalPrincipal user) {
         validate(request);
         UUID id=UUID.randomUUID();
-        jdbc.update("INSERT INTO questions(id,author_id,prompt,question_type,options,correct_answer,points) VALUES (?,?,?,?,?::jsonb,?::jsonb,?)",id,user.id(),request.prompt().trim(),request.type().toUpperCase(java.util.Locale.ROOT),write(request.options()),write(request.correctAnswers()),request.points());
+        jdbc.update("INSERT INTO questions(id,author_id,prompt,question_type,options,correct_answer,points) VALUES (?,?,?,?,?::jsonb,?::jsonb,?)",id,user.id(),request.prompt().trim(),request.type().toUpperCase(java.util.Locale.ROOT),write(trim(request.options())),write(trim(request.correctAnswers())),request.points());
         audit(user.id(),"QUESTION_CREATE",id);
         return Map.of("id",id,"prompt",request.prompt().trim(),"type",request.type().toUpperCase(java.util.Locale.ROOT),"options",request.options(),"correctAnswers",request.correctAnswers(),"points",request.points());
     }
@@ -66,7 +72,7 @@ public class QuestionBankController {
         requireQuestionOwner(questionId,user);
         Integer locked=jdbc.queryForObject("SELECT COUNT(*) FROM exam_questions eq JOIN exams e ON e.id=eq.exam_id WHERE eq.question_id=? AND (e.status='PUBLISHED' OR EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id))",Integer.class,questionId);
         if(locked!=null && locked>0) throw new ResponseStatusException(HttpStatus.CONFLICT,"A question used by a published exam or attempt cannot be changed.");
-        jdbc.update("UPDATE questions SET prompt=?,question_type=?,options=?::jsonb,correct_answer=?::jsonb,points=?,updated_at=now() WHERE id=?",request.prompt().trim(),request.type().toUpperCase(java.util.Locale.ROOT),write(request.options()),write(request.correctAnswers()),request.points(),questionId);
+        jdbc.update("UPDATE questions SET prompt=?,question_type=?,options=?::jsonb,correct_answer=?::jsonb,points=?,updated_at=now() WHERE id=?",request.prompt().trim(),request.type().toUpperCase(java.util.Locale.ROOT),write(trim(request.options())),write(trim(request.correctAnswers())),request.points(),questionId);
         audit(user.id(),"QUESTION_UPDATE",questionId);
         return Map.of("id",questionId,"updated",true);
     }
@@ -84,7 +90,7 @@ public class QuestionBankController {
 
     @PostMapping("/exams/{examId}/question-bank/{questionId}")
     @Transactional
-    public Map<String,Object> addToExam(@PathVariable UUID examId,@PathVariable UUID questionId,@Valid @RequestBody LinkRequest request,@AuthenticationPrincipal PortalPrincipal user) {
+    public Map<String,Object> addToExam(@PathVariable UUID examId,@PathVariable UUID questionId,@Valid @RequestBody(required=false) LinkRequest request,@AuthenticationPrincipal PortalPrincipal user) {
         requireExamOwner(examId,user);
         String status=jdbc.queryForObject("SELECT status FROM exams WHERE id=?",String.class,examId);
         if(!"DRAFT".equals(status)) throw new ResponseStatusException(HttpStatus.CONFLICT,"Questions can only be selected for a draft exam.");
@@ -92,7 +98,7 @@ public class QuestionBankController {
         Integer duplicate=jdbc.queryForObject("SELECT COUNT(*) FROM exam_questions WHERE exam_id=? AND question_id=?",Integer.class,examId,questionId);
         if(duplicate!=null && duplicate>0) throw new ResponseStatusException(HttpStatus.CONFLICT,"This question is already in the exam.");
         Integer position=jdbc.queryForObject("SELECT COALESCE(MAX(position),-1)+1 FROM exam_questions WHERE exam_id=?",Integer.class,examId);
-        jdbc.update("INSERT INTO exam_questions(exam_id,question_id,position,points_override) VALUES (?,?,?,?)",examId,questionId,position,request.pointsOverride());
+        jdbc.update("INSERT INTO exam_questions(exam_id,question_id,position,points_override) VALUES (?,?,?,?)",examId,questionId,position,request==null?null:request.pointsOverride());
         audit(user.id(),"QUESTION_ASSIGN",questionId);
         return Map.of("examId",examId,"questionId",questionId,"position",position);
     }
@@ -111,12 +117,9 @@ public class QuestionBankController {
 
     private void validate(QuestionRequest request) {
         String type=request.type().trim().toUpperCase(java.util.Locale.ROOT);
-        if(!Set.of("MCQ","MULTI_SELECT","TRUE_FALSE").contains(type)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Question type must be MCQ, MULTI_SELECT, or TRUE_FALSE.");
-        if(new HashSet<>(request.options()).size()!=request.options().size() || new HashSet<>(request.correctAnswers()).size()!=request.correctAnswers().size() || !request.options().containsAll(request.correctAnswers())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Options and correct answers must be unique, and every correct answer must be an option.");
-        if(type.equals("TRUE_FALSE") && !request.options().equals(List.of("True","False"))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"True/False questions must have True and False options.");
-        if(!type.equals("TRUE_FALSE") && (request.options().size()<2 || request.options().size()>6)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Multiple-choice questions need 2 to 6 options.");
-        if(!type.equals("MULTI_SELECT") && request.correctAnswers().size()!=1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Single-choice and True/False questions need exactly one correct answer.");
+        ExamController.validateQuestion(type,trim(request.options()),trim(request.correctAnswers()));
     }
+    private static List<String> trim(List<String> values) { return values.stream().map(String::trim).toList(); }
     private void requireQuestionOwner(UUID id,PortalPrincipal user) {
         Integer count=jdbc.queryForObject("SELECT COUNT(*) FROM questions WHERE id=? AND (?='ADMIN' OR author_id=?)",Integer.class,id,user.role(),user.id());
         if(count==null || count==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Question not found.");

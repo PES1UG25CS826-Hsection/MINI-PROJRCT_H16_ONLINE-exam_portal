@@ -70,8 +70,8 @@ class ReportControllerTest {
         Map<String, Object> report = controller.examReport(examId, teacher);
 
         assertEquals(0L, report.get("attempts"));
-        assertEquals(BigDecimal.ZERO, report.get("average"));
-        assertEquals(BigDecimal.ZERO, report.get("passPercentage"));
+        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) report.get("average")));
+        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) report.get("passPercentage")));
     }
 
     @Test

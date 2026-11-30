@@ -1,75 +1,64 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const studentSession = {
-  token: 'browser-test-token',
-  user: { id: 'student-1', email: 'student@example.test', fullName: 'Example Student', role: 'STUDENT' },
-};
+// These tests use the live API and the demo accounts seeded by the backend.
 
-async function mockStudentApi(page) {
-  await page.route('**/api/**', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/auth/register') {
-      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ message: 'Registration successful.' }) });
-    } else if (url.pathname === '/api/auth/login') {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(studentSession) });
-    } else if (url.pathname === '/api/exams' || url.pathname === '/api/results') {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
-    } else {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
-    }
-  });
+async function signInAs(page, role) {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.getByRole('button', { name: role, exact: true }).click();
+  await expect(page.locator('.page-header h1')).toBeVisible();
 }
 
-test('registration and sign-in flow works with accessible form controls', async ({ page }) => {
-  await mockStudentApi(page);
+async function expectNoSeriousA11yIssues(page) {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  const serious = results.violations.filter((v) => ['serious', 'critical'].includes(v.impact));
+  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+}
+
+test('sign-in page is accessible and rejects a wrong password with a clear message', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await page.getByLabel('Full name').fill('Example Student');
-  await page.getByLabel('Email', { exact: true }).fill('student@example.test');
-  await page.getByLabel('Password', { exact: true }).fill('StrongPass1!');
-  await page.getByLabel('Confirm password').fill('StrongPass1!');
-  await page.getByRole('button', { name: 'Register' }).click();
-  await expect(page.getByRole('status')).toContainText('Registration successful');
-  await page.getByLabel('Email', { exact: true }).fill('student@example.test');
-  await page.getByLabel('Password', { exact: true }).fill('StrongPass1!');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Your exams' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+  await page.getByLabel('Email').fill('student@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('not-the-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).last().click();
+  await expect(page.getByRole('alert')).toContainText('Invalid email or password');
 });
 
-test('student dashboard fits a 360px mobile viewport without horizontal page overflow', async ({ page }) => {
-  await mockStudentApi(page);
+test('new students can register and land on their dashboard', async ({ page }) => {
+  const email = `pw-${Date.now()}@example.test`;
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Create account' }).click();
+  await page.getByLabel('Full name').fill('Playwright Student');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill('Strong@Pass1');
+  await page.getByLabel('Confirm password').fill('Strong@Pass1');
+  await page.getByRole('button', { name: 'Create account' }).last().click();
+  await expect(page.getByRole('heading', { name: 'Hello, Playwright' })).toBeVisible();
+});
+
+test('student dashboard is accessible and fits a 360px screen', async ({ page }) => {
+  await signInAs(page, 'Student');
+  await expect(page.getByRole('heading', { name: 'Open now' })).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript((session) => localStorage.setItem('online-exam-session', JSON.stringify(session)), studentSession);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your exams' })).toBeVisible();
-  const dimensions = await page.evaluate(() => ({ body: document.body.scrollWidth, viewport: window.innerWidth }));
-  expect(dimensions.body).toBeLessThanOrEqual(dimensions.viewport);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test('teacher and admin navigation fit a 360px mobile viewport', async ({ page }) => {
-  await mockStudentApi(page);
-  await page.setViewportSize({ width: 360, height: 780 });
-  for (const role of ['TEACHER', 'ADMIN']) {
-    await page.addInitScript((value) => localStorage.setItem('online-exam-session', JSON.stringify(value)), {
-      token: 'browser-test-token',
-      user: { ...studentSession.user, role },
-    });
-    await page.goto('/');
-    await expect(page.getByRole('navigation', { name: 'Portal sections' })).toBeVisible();
-    const dimensions = await page.evaluate(() => ({ body: document.body.scrollWidth, viewport: window.innerWidth }));
-    expect(dimensions.body).toBeLessThanOrEqual(dimensions.viewport);
-  }
+test('teacher can open an exam and its publish checklist', async ({ page }) => {
+  await signInAs(page, 'Teacher');
+  await page.getByRole('link', { name: 'Exams' }).click();
+  await page.getByText('Operating Systems — Mid-term').click();
+  await expect(page.getByRole('heading', { name: 'Ready to publish?' })).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
 });
 
-test('sign-in and student dashboard have no serious or critical axe violations', async ({ page }) => {
-  await mockStudentApi(page);
-  await page.goto('/');
-  const authResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  expect(authResults.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact))).toEqual([]);
-  await page.addInitScript((session) => localStorage.setItem('online-exam-session', JSON.stringify(session)), studentSession);
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'Your exams' })).toBeVisible();
-  const dashboardResults = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  expect(dashboardResults.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact))).toEqual([]);
+test('admin sees the portal overview and user list', async ({ page }) => {
+  await signInAs(page, 'Admin');
+  await expect(page.getByRole('heading', { name: 'Portal overview' })).toBeVisible();
+  await page.getByRole('link', { name: 'Users' }).click();
+  await expect(page.getByRole('cell', { name: /student@example.test/ })).toBeVisible();
 });

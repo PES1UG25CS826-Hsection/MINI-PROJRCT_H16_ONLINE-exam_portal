@@ -1,0 +1,31 @@
+@startuml 10_state_diagram_exam_attempt
+!include _style.iuml
+title Online Exam Portal — State Diagram: Exam Attempt
+
+[*] --> IN_PROGRESS : student starts exam\n[published, assigned, window open,\nattempts left] / INSERT attempt
+
+state IN_PROGRESS {
+  [*] --> Answering
+  Answering : do / save answers and review marks
+  Answering : (accepted until deadline + 10 s)
+  Answering : page reload resumes the same attempt
+  Answering : and the same deadline
+}
+
+IN_PROGRESS --> SUBMITTED : student submits\n[before deadline] / grade, save result
+IN_PROGRESS --> TIMED_OUT : deadline reached\n(scheduler every 5 s, or on next request)\n/ grade saved answers, save result
+
+state "CANCELLED" as CANCELLED
+note right of CANCELLED
+  Allowed by the database schema;
+  no screen sets it in this release.
+end note
+
+SUBMITTED --> [*]
+TIMED_OUT --> [*]
+
+note bottom of IN_PROGRESS
+  deadline = started_at + duration,
+  or the exam end time if that is earlier.
+end note
+@enduml

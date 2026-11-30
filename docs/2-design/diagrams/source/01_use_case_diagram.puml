@@ -1,0 +1,75 @@
+@startuml 01_use_case_diagram
+!include _style.iuml
+title Online Exam Portal — Use Case Diagram
+left to right direction
+skinparam packageStyle rectangle
+
+actor "User\n(any role)" as User
+actor "Student" as Student
+actor "Teacher" as Teacher
+actor "Administrator" as Admin
+actor "Exam timer\n(server scheduler)" as Timer <<system>>
+
+User <|-- Student
+User <|-- Teacher
+User <|-- Admin
+
+rectangle "Online Exam Portal" {
+  package "Account (all roles)" {
+    usecase "UC-01 Log in / log out" as UC01
+    usecase "Lock account after\n5 failed sign-ins" as Lock
+    usecase "Change password" as Pwd
+  }
+  package "Student" as PS {
+    usecase "UC-01 Register\n(student account)" as UC01r
+    usecase "UC-05 View assigned exams\n(Upcoming / Available / Completed)" as UC05
+    usecase "UC-06 Attempt exam" as UC06
+    usecase "Autosave answers\n(offline queue)" as Autosave
+    usecase "Navigate and\nmark for review" as Review
+    usecase "UC-07 Submit exam" as UC07
+    usecase "UC-08 Auto-evaluate answers\n(negative marking)" as UC08
+    usecase "UC-09 View result and\nanswer review" as UC09
+  }
+  package "Teacher" as PT {
+    usecase "UC-04 Manage question bank" as UC04
+    usecase "UC-03 Create and manage exam\n(schedule, marks, randomisation)" as UC03
+    usecase "Manage student groups" as Groups
+    usecase "Assign groups and\npublish / unpublish exam" as Publish
+    usecase "UC-10 View exam reports\nand export CSV" as UC10
+  }
+  package "Administrator" as PA {
+    usecase "UC-02 Manage users\n(create, change role,\ndeactivate, reset password)" as UC02
+    usecase "View portal overview\n(summary report)" as Summary
+    usecase "View activity (audit) log" as Audit
+  }
+}
+
+User --> UC01
+User --> Pwd
+Lock .> UC01 : <<extend>>
+
+Student --> UC01r
+Student --> UC05
+Student --> UC06
+Student --> UC07
+Student --> UC09
+Timer --> UC07 : auto-submit when\ntime runs out
+UC06 ..> Autosave : <<include>>
+UC06 ..> Review : <<include>>
+UC07 ..> UC08 : <<include>>
+
+Teacher --> UC04
+Teacher --> UC03
+Teacher --> Groups
+Teacher --> Publish
+Teacher --> UC10
+
+Admin --> UC02
+Admin --> Summary
+Admin --> Audit
+
+legend bottom left
+  Administrators can also use every Teacher feature.
+  UC numbers follow the SRS (section 3.3). UC-11 Reset Password (FR-04) is not implemented in this release.
+endlegend
+@enduml

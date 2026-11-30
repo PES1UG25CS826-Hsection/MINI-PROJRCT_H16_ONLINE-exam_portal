@@ -1,0 +1,46 @@
+@startuml 03_deployment_diagram
+!include _style.iuml
+title Online Exam Portal — Deployment Diagram (Docker Compose)
+
+node "Client device" as Dev {
+  artifact "Web browser\n(Chrome / Edge / Firefox)" as Browser
+}
+
+node "Docker host (docker compose)" as Host {
+  node "web container\nnginx:1.27-alpine" as Web {
+    artifact "React build (dist/)" as Dist
+    artifact "nginx.conf\n(proxy /api, /actuator)" as Conf
+  }
+  node "api container\neclipse-temurin:17-jre" as Api {
+    artifact "app.jar (online-exam-api)\nSpring Boot 3.5" as Jar
+  }
+  node "db container\npostgres:15-alpine" as Db {
+    database "exam_portal\ndatabase" as PGDB
+  }
+  node "redis container\nredis:7-alpine" as Rd {
+    database "Session and\ncounter keys" as RDB
+  }
+  node "backup container\n(profile: backup)" as Bk {
+    artifact "pg_dump + age encryption\nevery 24 h, 30-day retention" as BkJob
+  }
+  storage "postgres_data\nvolume" as V1
+  storage "redis_data\nvolume" as V2
+  storage "backup_data\nvolume" as V3
+}
+
+Browser --> Web : HTTP :3000 → :80
+Web --> Api : HTTP api:8080\n(internal network only)
+Api --> Db : JDBC :5432
+Api --> Rd : RESP :6379
+Bk --> Db : pg_dump
+Db --> V1
+Rd --> V2
+Bk --> V3
+
+legend bottom left
+  Only port 3000 (web) is opened to users; the API port 8080 is reachable only inside the Compose network.
+  api health check: curl /api/health.  Build stages: maven:3.9-eclipse-temurin-17 (api), node:22-alpine (web).
+  Start: docker compose up ~-~-build
+  With encrypted backups: docker compose ~-~-profile backup up -d
+endlegend
+@enduml

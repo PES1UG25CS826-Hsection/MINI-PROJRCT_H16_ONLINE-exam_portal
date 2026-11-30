@@ -1,0 +1,145 @@
+@startuml 05_er_diagram
+!include _style.iuml
+title Online Exam Portal — Entity Relationship Diagram (PostgreSQL, Flyway V1–V3)
+hide circle
+skinparam linetype ortho
+skinparam nodesep 50
+skinparam ranksep 60
+
+entity "users" as users {
+  * id : uuid <<PK>>
+  --
+  * email : text <<unique, lowercase>>
+  * password_hash : text
+  * full_name : text
+  * role : STUDENT | TEACHER | ADMIN
+  * is_active : boolean
+  created_at, updated_at : timestamptz
+}
+
+entity "questions" as questions {
+  * id : uuid <<PK>>
+  --
+  * author_id : uuid <<FK users>>
+  * prompt : text
+  * question_type : MCQ | MULTI_SELECT | TRUE_FALSE
+  * options : jsonb
+  * correct_answer : jsonb
+  * points : numeric
+  explanation : text
+  * is_active : boolean
+  created_at, updated_at : timestamptz
+}
+
+entity "exams" as exams {
+  * id : uuid <<PK>>
+  --
+  * created_by : uuid <<FK users>>
+  * title : text
+  description, subject : text
+  * status : DRAFT | PUBLISHED | CLOSED | ARCHIVED
+  * duration_minutes : int (API: 5–240)
+  starts_at, ends_at : timestamptz
+  randomize_questions, randomize_options : boolean
+  max_attempts : int
+  total_marks, passing_marks : numeric
+  negative_mark_percent : int
+  show_answers_after_submit : boolean
+  created_at, updated_at : timestamptz
+}
+
+entity "exam_questions" as eq {
+  * exam_id : uuid <<PK, FK exams>>
+  * question_id : uuid <<PK, FK questions>>
+  --
+  * position : int <<unique per exam>>
+  points_override : numeric
+}
+
+entity "attempts" as attempts {
+  * id : uuid <<PK>>
+  --
+  * exam_id : uuid <<FK exams>>
+  * student_id : uuid <<FK users>>
+  * attempt_number : int
+  * status : IN_PROGRESS | SUBMITTED |\n  TIMED_OUT | CANCELLED
+  * started_at : timestamptz
+  submitted_at : timestamptz
+  created_at : timestamptz
+  .. unique (exam_id, student_id, attempt_number) ..
+}
+
+entity "attempt_answers" as aa {
+  * id : uuid <<PK>>
+  --
+  * attempt_id : uuid <<FK attempts>>
+  * question_id : uuid <<FK questions>>
+  answer : jsonb
+  is_correct : boolean
+  awarded_points : numeric
+  saved_at : timestamptz
+  marked_for_review : boolean
+  .. unique (attempt_id, question_id) ..
+}
+
+entity "results" as results {
+  * id : uuid <<PK>>
+  --
+  * attempt_id : uuid <<FK, unique>>
+  * score, max_score : numeric
+  percentage : numeric <<generated>>
+  * passed : boolean
+  graded_at : timestamptz
+  graded_by : uuid <<FK users>>
+}
+
+entity "audit_log" as audit {
+  * id : bigint <<PK, identity>>
+  --
+  actor_id : uuid <<FK users>>
+  * action : text
+  entity_type, entity_id : text
+  details : jsonb
+  ip_address : inet
+  created_at : timestamptz
+}
+
+entity "student_groups" as sg {
+  * id : uuid <<PK>>
+  --
+  * name : text
+  description : text
+  * created_by : uuid <<FK users>>
+  created_at : timestamptz
+}
+
+entity "group_members" as gm {
+  * group_id : uuid <<PK, FK student_groups>>
+  * student_id : uuid <<PK, FK users>>
+  --
+  added_at : timestamptz
+}
+
+entity "exam_groups" as eg {
+  * exam_id : uuid <<PK, FK exams>>
+  * group_id : uuid <<PK, FK student_groups>>
+  --
+  assigned_at : timestamptz
+}
+
+users ||--o{ questions : writes
+users ||--o{ exams : creates
+exams ||--o{ eq : contains
+questions ||--o{ eq : "used in"
+exams ||--o{ attempts : "is taken in"
+users ||--o{ attempts : "student takes"
+attempts ||--o{ aa : records
+questions ||--o{ aa : "answered in"
+attempts ||--o| results : "graded as"
+users |o--o{ audit : "performs"
+users ||--o{ sg : creates
+sg ||--o{ gm : has
+users ||--o{ gm : "member of"
+exams ||--o{ eg : "assigned to"
+sg ||--o{ eg : receives
+@enduml

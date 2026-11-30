@@ -37,6 +37,8 @@ class ExamReportCsvTest {
                     ResultSet row = mock(ResultSet.class);
                     when(row.getString("full_name")).thenReturn("Sam \"Ace\", Jr");
                     when(row.getString("email")).thenReturn("sam,ace@example.test");
+                    when(row.getInt("attempt_number")).thenReturn(1);
+                    when(row.getString("status")).thenReturn("SUBMITTED");
                     when(row.getBigDecimal("score")).thenReturn(new BigDecimal("8.00"));
                     when(row.getBigDecimal("max_score")).thenReturn(new BigDecimal("10.00"));
                     when(row.getBigDecimal("percentage")).thenReturn(new BigDecimal("80.00"));
@@ -49,7 +51,7 @@ class ExamReportCsvTest {
         var response = controller.reportCsv(examId, teacher);
 
         assertEquals(200, response.getStatusCode().value());
-        assertTrue(response.getBody().contains("\"Sam \"\"Ace\"\", Jr\",\"sam,ace@example.test\",8.00,10.00,80.00,true"));
+        assertTrue(response.getBody().contains("\"Sam \"\"Ace\"\", Jr\",\"sam,ace@example.test\",1,SUBMITTED,8.00,10.00,80.00,PASS"));
         verify(jdbc).query(startsWith("SELECT u.full_name,u.email"), org.mockito.ArgumentMatchers.<RowMapper<?>>any(), eq(examId));
     }
 

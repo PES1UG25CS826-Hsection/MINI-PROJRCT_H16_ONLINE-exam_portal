@@ -1,0 +1,26 @@
+@startuml 11_state_diagram_exam
+!include _style.iuml
+title Online Exam Portal — State Diagram: Exam
+
+[*] -down-> DRAFT : teacher creates exam
+
+DRAFT --> DRAFT : edit settings,\nadd / remove questions,\nassign groups
+DRAFT -down-> PUBLISHED : publish\n[question marks = total marks,\nat least one group,\nwindow not ended]
+PUBLISHED -up-> DRAFT : unpublish\n[no student has started it]
+DRAFT -left-> [*] : delete\n[no attempts]
+
+state PUBLISHED {
+  [*] --> Upcoming
+  Upcoming --> Open : starts_at reached\n(or no start time)
+  Open --> Ended : ends_at reached
+  Upcoming : visible to assigned students,\ncannot be started yet
+  Open : students can start attempts
+  Ended : results and reports only
+}
+
+state "CLOSED / ARCHIVED" as Later
+note right of Later
+  Values allowed by the database schema;
+  not used by the app in this release.
+end note
+@enduml

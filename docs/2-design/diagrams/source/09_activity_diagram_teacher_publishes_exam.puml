@@ -1,0 +1,37 @@
+@startuml 09_activity_diagram_teacher_publishes_exam
+!include _style.iuml
+title Online Exam Portal — Activity Diagram: Teacher Prepares and Publishes an Exam
+
+|Teacher|
+start
+:Sign in to the teacher workspace;
+fork
+  :Add or edit questions in the\nquestion bank (MCQ, multi-select,\ntrue / false);
+fork again
+  :Create student groups and\nadd students;
+end fork
+:Create exam as DRAFT\n(title, subject, duration 5–240 min,\nwindow, marks, negative marking,\nrandomisation, attempts);
+repeat
+  :Add questions to the exam\n(from the bank or new);
+  :Assign one or more groups;
+  :Click "Publish";
+  |System|
+  :Check the exam;
+backward :Show what is missing;
+repeat while (Questions present, question marks = total marks,\nat least one group, window not ended?) is (no) not (yes)
+:Status = PUBLISHED;
+:Show exam to students\nin the assigned groups;
+|Teacher|
+if (Need to change it?) then (yes)
+  |System|
+  if (Has any student started it?) then (no)
+    :Unpublish → DRAFT\n(teacher edits and publishes again);
+  else (yes)
+    :Refuse — exam stays published\n(results protected);
+  endif
+  |Teacher|
+endif
+:After the exam: view report\n(scores, pass rate, per question);
+:Export results as CSV;
+stop
+@enduml

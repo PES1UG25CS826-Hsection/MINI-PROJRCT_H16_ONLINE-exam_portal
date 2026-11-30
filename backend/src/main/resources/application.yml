@@ -1,5 +1,8 @@
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+  error:
+    include-message: always
 spring:
   application:
     name: online-exam-api
@@ -15,6 +18,9 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
   flyway:
     enabled: true
   data:
@@ -32,3 +38,15 @@ management:
     health:
       probes:
         enabled: true
+
+# Local demo accounts and sample data (exams, groups, questions, results).
+# Environment variables with the same names override these values.
+# Set DEMO_ACCOUNTS_ENABLED=false for any shared or public deployment.
+DEMO_ACCOUNTS_ENABLED: true
+DEMO_DATA_ENABLED: true
+DEMO_ADMIN_EMAIL: admin@example.test
+DEMO_ADMIN_PASSWORD: Admin@123456
+DEMO_TEACHER_EMAIL: teacher@example.test
+DEMO_TEACHER_PASSWORD: Teacher@123456
+DEMO_STUDENT_EMAIL: student@example.test
+DEMO_STUDENT_PASSWORD: Student@123456

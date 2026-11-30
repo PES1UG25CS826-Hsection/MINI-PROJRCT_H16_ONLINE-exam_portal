@@ -1,0 +1,64 @@
+@startuml 07_sequence_diagram_attempt_and_submit_exam
+!include _style.iuml
+title Online Exam Portal — Sequence Diagram: Attempt and Submit Exam (UC-06, UC-07, UC-08)
+autonumber
+skinparam responseMessageBelowArrow true
+
+actor "Student" as S
+participant "React app\n(ExamAttempt page)" as UI
+participant "PortalController" as PC
+participant "PortalService" as PS
+participant "AnswerGrader" as AG
+participant "AttemptExpiryScheduler" as SCH
+database "PostgreSQL" as DB
+
+== Start (or resume) ==
+S -> UI : click "Start exam"
+UI -> PC : POST /api/exams/{examId}/attempts
+PC -> PS : start(studentId, examId)
+PS -> DB : pg_advisory_xact_lock(exam + student)
+PS -> DB : check exam is PUBLISHED and assigned\nto one of the student's groups
+alt student already has an IN_PROGRESS attempt
+  PS --> UI : same attempt (resume, timer continues)
+else window open and attempts left
+  PS -> DB : INSERT attempts (IN_PROGRESS)
+  PS -> DB : INSERT audit_log (EXAM_START)
+  PS --> UI : attempt + questions (no correct answers)\n+ server deadline
+else not started / ended / no attempts left
+  PS --> UI : 409 Conflict with reason
+end
+UI --> S : question view with countdown timer
+
+== Answer questions (repeats) ==
+loop each answer change
+  S -> UI : pick option / mark for review
+  UI -> PC : PUT /api/attempts/{id}/answers/{questionId}
+  PC -> PS : saveAnswer(...)
+  PS -> PS : check IN_PROGRESS and\nnow ≤ deadline + 10 s grace
+  PS -> DB : UPSERT attempt_answers
+  PS --> UI : { saved, savedAt }
+  opt network fails
+    UI -> UI : keep answer in localStorage queue,\nretry every 5 s
+  end
+end
+
+== Submit ==
+alt student clicks "Submit"
+  S -> UI : confirm submit
+  UI -> PC : POST /api/attempts/{id}/submit
+  PC -> PS : submit(studentId, attemptId)
+  PS -> DB : SELECT attempt ... FOR UPDATE
+else time runs out
+  SCH -> DB : every 5 s: find IN_PROGRESS attempts past deadline
+  SCH -> PS : expireIfNecessary(attemptId, studentId)
+end
+PS -> DB : load questions, correct answers, saved answers
+PS -> AG : grade(submissions, negative %, passing marks)
+AG --> PS : Grade(score, maxScore, percentage, passed)
+PS -> DB : UPDATE attempt_answers (is_correct, awarded_points)
+PS -> DB : UPDATE attempts SET status = SUBMITTED / TIMED_OUT
+PS -> DB : INSERT results
+PS -> DB : INSERT audit_log (EXAM_SUBMIT, on manual submit)
+PS --> UI : result summary
+UI --> S : result page (score, pass / fail,\nanswer review if the teacher allows it)
+@enduml

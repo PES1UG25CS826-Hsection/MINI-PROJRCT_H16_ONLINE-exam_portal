@@ -29,14 +29,15 @@ import org.springframework.web.server.ResponseStatusException;
 public class GroupController {
     public record GroupRequest(@NotBlank @Size(max=120) String name, @Size(max=500) String description) { }
     public record MemberRequest(@NotBlank @Email @Size(max=254) String email) { }
+    public record BulkMemberRequest(@jakarta.validation.constraints.NotNull List<String> emails) { }
 
     private final JdbcTemplate jdbc;
     public GroupController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @GetMapping
     public List<Map<String,Object>> list(@AuthenticationPrincipal PortalPrincipal user) {
-        String sql = "SELECT g.id,g.name,g.description,COUNT(gm.student_id) member_count FROM student_groups g LEFT JOIN group_members gm ON gm.group_id=g.id WHERE (?='ADMIN' OR g.created_by=? OR EXISTS(SELECT 1 FROM users owner WHERE owner.id=g.created_by AND owner.role='ADMIN')) GROUP BY g.id ORDER BY lower(g.name)";
-        return jdbc.query(sql, (rs,n) -> Map.of("id",rs.getObject("id",UUID.class),"name",rs.getString("name"),"description",rs.getString("description"),"memberCount",rs.getLong("member_count")),user.role(),user.id());
+        String sql = "SELECT g.id,g.name,g.description,COUNT(gm.student_id) member_count,(SELECT COUNT(*) FROM exam_groups eg WHERE eg.group_id=g.id) exam_count FROM student_groups g LEFT JOIN group_members gm ON gm.group_id=g.id WHERE (?='ADMIN' OR g.created_by=? OR EXISTS(SELECT 1 FROM users owner WHERE owner.id=g.created_by AND owner.role='ADMIN')) GROUP BY g.id ORDER BY lower(g.name)";
+        return jdbc.query(sql, (rs,n) -> Map.of("id",rs.getObject("id",UUID.class),"name",rs.getString("name"),"description",rs.getString("description"),"memberCount",rs.getLong("member_count"),"examCount",rs.getLong("exam_count")),user.role(),user.id());
     }
 
     @PostMapping
@@ -49,6 +50,37 @@ public class GroupController {
         jdbc.update("INSERT INTO student_groups(id,name,description,created_by) VALUES (?,?,?,?)",id,name,request.description()==null?"":request.description().trim(),user.id());
         audit(user.id(),"GROUP_CREATE","GROUP",id.toString());
         return Map.of("id",id,"name",name,"description",request.description()==null?"":request.description().trim(),"memberCount",0);
+    }
+
+    @GetMapping("/students")
+    public List<Map<String,Object>> students() {
+        return jdbc.query("SELECT id,full_name,email FROM users WHERE role='STUDENT' AND is_active=TRUE ORDER BY lower(full_name)",
+                (rs,n)->Map.<String,Object>of("id",rs.getObject("id",UUID.class),"fullName",rs.getString("full_name"),"email",rs.getString("email")));
+    }
+
+    @DeleteMapping("/{groupId}")
+    public Map<String,Object> delete(@PathVariable UUID groupId,@AuthenticationPrincipal PortalPrincipal user) {
+        requireOwned(groupId,user);
+        Integer live=jdbc.queryForObject("SELECT COUNT(*) FROM exam_groups eg JOIN exams e ON e.id=eg.exam_id WHERE eg.group_id=? AND e.status<>'DRAFT'",Integer.class,groupId);
+        if(live!=null && live>0) throw new ResponseStatusException(HttpStatus.CONFLICT,"This group is assigned to a published exam and cannot be deleted.");
+        jdbc.update("DELETE FROM student_groups WHERE id=?",groupId);
+        audit(user.id(),"GROUP_DELETE","GROUP",groupId.toString());
+        return Map.of("id",groupId,"deleted",true);
+    }
+
+    @PostMapping("/{groupId}/members/bulk")
+    public Map<String,Object> addMembers(@PathVariable UUID groupId,@Valid @RequestBody BulkMemberRequest request,@AuthenticationPrincipal PortalPrincipal user) {
+        requireOwned(groupId,user);
+        int added=0; java.util.List<String> missing=new java.util.ArrayList<>();
+        for(String raw:request.emails()) {
+            String email=raw==null?"":raw.trim().toLowerCase(java.util.Locale.ROOT);
+            if(email.isEmpty()) continue;
+            var students=jdbc.query("SELECT id FROM users WHERE email=? AND role='STUDENT' AND is_active=TRUE",(rs,n)->rs.getObject("id",UUID.class),email);
+            if(students.isEmpty()) { missing.add(email); continue; }
+            added+=jdbc.update("INSERT INTO group_members(group_id,student_id) VALUES (?,?) ON CONFLICT DO NOTHING",groupId,students.get(0));
+        }
+        if(added>0) audit(user.id(),"GROUP_MEMBER_ADD","GROUP",groupId.toString());
+        return Map.of("groupId",groupId,"added",added,"notFound",missing);
     }
 
     @GetMapping("/{groupId}/members")
