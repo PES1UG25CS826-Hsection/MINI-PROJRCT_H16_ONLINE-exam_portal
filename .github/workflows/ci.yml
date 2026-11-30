@@ -21,7 +21,7 @@ jobs:
           cache: maven
       - name: Run backend tests
         working-directory: backend
-        run: mvn --batch-mode verify
+        run: mvn --batch-mode verify -Dcoverage.enforce=true
 
   frontend:
     runs-on: ubuntu-latest

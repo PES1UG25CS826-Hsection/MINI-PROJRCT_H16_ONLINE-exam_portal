@@ -15,6 +15,9 @@
     <description>REST API for the Online Exam Portal</description>
     <properties>
         <java.version>17</java.version>
+        <!-- CI passes -Dcoverage.enforce=true; locally a low ratio is only a warning because the
+             PostgreSQL integration tests skip when neither Docker nor TEST_DATABASE_URL is available. -->
+        <coverage.enforce>false</coverage.enforce>
     </properties>
     <dependencies>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
@@ -47,6 +50,7 @@
                         <phase>verify</phase>
                         <goals><goal>check</goal></goals>
                         <configuration>
+                            <haltOnFailure>${coverage.enforce}</haltOnFailure>
                             <rules>
                                 <rule>
                                     <element>BUNDLE</element>

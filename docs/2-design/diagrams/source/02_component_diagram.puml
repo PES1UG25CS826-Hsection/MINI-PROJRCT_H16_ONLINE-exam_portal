@@ -1,0 +1,65 @@
+@startuml 02_component_diagram
+!include _style.iuml
+title Online Exam Portal — Component (Architecture) Diagram
+skinparam componentStyle rectangle
+skinparam nodesep 30
+skinparam ranksep 45
+top to bottom direction
+
+actor "Student / Teacher / Administrator" as U
+
+package "Presentation layer — web browser" as L1 {
+  component "React 19 SPA (Vite, hash router)\nLogin · Student dashboard · Exam attempt ·\nResult · Teacher workspace · Admin console" as SPA
+  component "api.js client\n(Bearer token, JSON errors)" as Client
+  component "Offline answer queue\n(localStorage, retry 5 s)" as Queue
+}
+
+component "nginx\nserves the React build and\nproxies /api and /actuator" as Nginx
+
+package "Application layer — Spring Boot 3.5 API (Java 17)" as L2 {
+  package "Security" as Sec {
+    component "BearerTokenFilter" as Filter
+    component "TokenService\n(HMAC-SHA256, 30 min idle)" as Token
+    component "SecurityConfig\n(BCrypt 12, role checks,\nJSON 401 / 403)" as SecCfg
+  }
+  package "REST controllers  (/api/...)" as Ctl {
+    component "AuthController\n/auth" as AuthC
+    component "AdminController\n/admin" as AdminC
+    component "ExamController ·\nExamGroupController ·\nGroupController" as ExamC
+    component "QuestionBankController\n/questions" as QBC
+    component "ReportController\n/reports" as RepC
+    component "PortalController\n(student exam taking)" as PortalC
+  }
+  package "Services" as Svc {
+    component "PortalService\n(start, autosave, submit)" as PortalS
+    component "AnswerGrader ·\nExamScoringService" as Grader
+    component "AttemptExpiryScheduler\n(every 5 s)" as Sched
+    component "ApiExceptionHandler" as Err
+  }
+  component "JdbcTemplate + Flyway (V1–V3)" as Jdbc
+}
+
+package "Data layer" as L3 {
+  database "PostgreSQL 15\nusers, questions, exams, attempts,\nanswers, results, groups, audit_log" as PG
+  database "Redis 7\nsessions, login and\nlock counters" as Redis
+}
+
+U --> SPA
+SPA --> Client
+SPA --> Queue
+Queue --> Client
+Client --> Nginx : HTTP  /api/*
+Nginx --> Filter : api:8080
+Filter --> Token
+Filter --> SecCfg
+SecCfg --> Ctl : authorised request
+PortalC --> PortalS
+Sched --> PortalS
+PortalS --> Grader
+Ctl --> Jdbc
+PortalS --> Jdbc
+AuthC --> Token : issue / revoke
+Jdbc --> PG
+Token --> Redis
+AuthC --> Redis : rate limit,\nlockout
+@enduml

@@ -56,7 +56,7 @@ class QuestionBankControllerTest {
 
         assertTrue(controller.list(teacher).isEmpty());
 
-        verify(jdbc).query(startsWith("SELECT id,prompt,question_type"), any(RowMapper.class), eq("TEACHER"), eq(teacherId));
+        verify(jdbc).query(startsWith("SELECT q.id,q.prompt,q.question_type"), any(RowMapper.class), eq("TEACHER"), eq(teacherId));
     }
 
     @Test
@@ -126,7 +126,7 @@ class QuestionBankControllerTest {
                 () -> controller.create(question("MCQ", List.of("A", "A"), List.of("A")), teacher));
 
         assertEquals("Question type must be MCQ, MULTI_SELECT, or TRUE_FALSE.", invalidType.getReason());
-        assertEquals("Options and correct answers must be unique, and every correct answer must be an option.", duplicateOptions.getReason());
+        assertEquals("Each option must be different.", duplicateOptions.getReason());
         verifyNoInteractions(jdbc);
     }
 

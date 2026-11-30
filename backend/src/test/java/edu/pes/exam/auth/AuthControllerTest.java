@@ -49,9 +49,10 @@ class AuthControllerTest {
     }
 
     @Test
-    void registrationCreatesStudentWithHashedPasswordAndRequiresSignIn() {
+    void registrationCreatesStudentWithHashedPasswordAndSignsIn() {
         when(passwords.encode("SecurePass1!")).thenReturn("bcrypt-hash");
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+        when(tokens.issue(any(), eq("STUDENT"))).thenReturn("session-token");
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getRemoteAddr()).thenReturn("127.0.0.1");
 
@@ -60,14 +61,14 @@ class AuthControllerTest {
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         Map<?, ?> body = response.getBody();
-        assertEquals("Registration successful. Sign in with your new account.", body.get("message"));
+        assertEquals("Registration successful. Welcome to the portal!", body.get("message"));
         Map<?, ?> user = (Map<?, ?>) body.get("user");
         assertEquals("student@example.test", user.get("email"));
         assertEquals("STUDENT", user.get("role"));
-        assertFalse(body.containsKey("token"));
+        assertEquals("session-token", body.get("token"));
         verify(passwords).encode("SecurePass1!");
         verify(jdbc).update(contains("VALUES (?,?,?,?, 'STUDENT') ON CONFLICT (email) DO NOTHING"), any(Object[].class));
-        verify(tokens, never()).issue(any());
+        verify(tokens).issue(any(), eq("STUDENT"));
     }
 
     @Test

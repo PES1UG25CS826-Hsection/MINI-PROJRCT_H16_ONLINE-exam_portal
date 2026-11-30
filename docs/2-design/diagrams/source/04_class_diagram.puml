@@ -1,0 +1,158 @@
+@startuml 04_class_diagram
+!include _style.iuml
+title Online Exam Portal — Class Diagram (backend, package edu.pes.exam)
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 40
+skinparam ranksep 60
+top to bottom direction
+
+package "security" {
+  class SecurityConfig <<@Configuration>> {
+    + passwordEncoder() : BCrypt(12)
+    + filterChain(http) : SecurityFilterChain
+  }
+  class BearerTokenFilter <<OncePerRequestFilter>> {
+    - tokens : TokenService
+    - jdbc : JdbcTemplate
+    # doFilterInternal(req, res, chain)
+  }
+  class TokenService {
+    - IDLE_TTL : Duration = 30 min
+    - redis : StringRedisTemplate
+    + issue(userId, role) : String
+    + verify(token) : Principal
+    + userId(token) : String
+    + revoke(token)
+    - sign(value) : String
+  }
+  class PortalPrincipal <<record>> {
+    id : UUID
+    email : String
+    role : String
+  }
+}
+
+package "auth" {
+  class AuthController <<@RestController /api/auth>> {
+    - LOGINS_PER_IP_PER_MINUTE = 5
+    + register(RegisterRequest)
+    + login(LoginRequest)
+    + logout()
+    + me()
+    + changePassword(PasswordChange)
+    + {static} isStrongPassword(pw) : boolean
+  }
+  class DemoAccountSeeder <<@Order(1)>>
+  class DemoDataSeeder <<@Order(2)>>
+}
+
+package "admin" {
+  class AdminController <<@RestController /api/admin>> {
+    + users()
+    + createUser(CreateUser)
+    + updateUser(id, UpdateUser)
+    + summary()
+    + overview()
+    + activity()
+  }
+}
+
+package "exam" {
+  class ExamController <<@RestController /api>> {
+    + exams() / exam(id)
+    + createExam() / updateExam() / deleteExam()
+    + addQuestion(examId, QuestionRequest)
+    + publish(id) / unpublish(id)
+    + results(id)
+    + reportCsv(id)
+  }
+  class QuestionBankController <<@RestController>> {
+    + list() / create() / update() / delete()
+    + addToExam(examId, questionId)
+    + removeFromExam(examId, questionId)
+  }
+  class GroupController <<@RestController /api/groups>> {
+    + list() / create() / delete()
+    + students()
+    + members() / addMember() / addMembers()
+    + removeMember()
+  }
+  class ExamGroupController <<@RestController>> {
+    + assignedGroups(examId)
+    + assign(examId, groupId)
+    + unassign(examId, groupId)
+  }
+  class ReportController <<@RestController>> {
+    + examReport(examId)
+  }
+  class ExamScoringService {
+    + score(points, expected, submitted, negativePercent) : BigDecimal
+    + total(scores) : BigDecimal
+  }
+}
+
+package "web" {
+  class PortalController <<@RestController /api>> {
+    + exams()
+    + start(examId)
+    + attempt(attemptId)
+    + saveAnswer(attemptId, questionId, AnswerRequest)
+    + submit(attemptId)
+    + result(attemptId)
+  }
+  class PortalService {
+    + exams(studentId)
+    + start(studentId, examId)
+    + attempt(studentId, attemptId)
+    + saveAnswer(studentId, attemptId, questionId, req)
+    + submit(studentId, attemptId)
+    + result(studentId, attemptId)
+    + expireIfNecessary(attemptId, studentId)
+    - gradeLocked(...)
+    - audit(actor, action, type, entity)
+  }
+  class AnswerGrader {
+    + grade(questions, penaltyFactor, passingMarks) : Grade
+    + isAnswered(answerJson) : boolean
+    + isCorrect(answer, correct) : boolean
+  }
+  class Grade <<record>> {
+    score, maxScore, percentage : BigDecimal
+    passed : boolean
+  }
+  class AttemptExpiryScheduler <<@Scheduled 5 s>> {
+    + submitExpiredAttempts()
+  }
+  class ApiExceptionHandler <<@RestControllerAdvice>>
+  class HealthController <<@RestController /api/health>>
+}
+
+SecurityConfig ..> BearerTokenFilter : registers
+BearerTokenFilter --> TokenService
+BearerTokenFilter ..> PortalPrincipal : creates
+AuthController --> TokenService
+PortalController --> PortalService
+PortalService --> AnswerGrader
+AnswerGrader ..> Grade : returns
+AttemptExpiryScheduler --> PortalService
+AdminController ..> AuthController : isStrongPassword()
+
+' layout hints (invisible) to keep the picture readable
+SecurityConfig -[hidden]down- AuthController
+TokenService -[hidden]down- AdminController
+ExamController -[hidden]down- QuestionBankController
+GroupController -[hidden]down- ExamGroupController
+ReportController -[hidden]down- ExamScoringService
+AuthController -[hidden]down- ExamController
+AdminController -[hidden]down- GroupController
+DemoAccountSeeder -[hidden]down- DemoDataSeeder
+QuestionBankController -[hidden]down- PortalController
+ApiExceptionHandler -[hidden]down- HealthController
+
+legend bottom
+  Every controller and PortalService uses Spring's JdbcTemplate for SQL (no JPA entities;
+  rows are mapped to records / maps). TokenService and AuthController also use StringRedisTemplate.
+  Table structure is shown in 05_er_diagram.
+endlegend
+@enduml

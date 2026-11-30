@@ -1,0 +1,57 @@
+@startuml 06_sequence_diagram_user_login
+!include _style.iuml
+title Online Exam Portal — Sequence Diagram: User Login (UC-01)
+autonumber
+skinparam responseMessageBelowArrow true
+
+actor "User" as U
+participant "React app\n(LoginPage)" as UI
+participant "nginx" as NG
+participant "AuthController" as AC
+participant "TokenService" as TS
+database "Redis" as R
+database "PostgreSQL" as DB
+
+U -> UI : enter email and password
+UI -> NG : POST /api/auth/login
+NG -> AC : forward (X-Forwarded-For = client IP)
+AC -> R : INCR login:ip:<ip> (expires 1 min)
+alt more than 5 sign-ins from this IP in a minute
+  AC --> UI : 429 Too Many Requests
+end
+AC -> R : is account locked?
+alt account locked
+  AC --> UI : 423 Locked (try again in 15 min)
+end
+AC -> DB : SELECT id, password_hash, role, is_active\nFROM users WHERE email = ?
+AC -> AC : BCrypt.matches(password, hash)
+alt wrong email or password
+  AC -> R : INCR login:account:<email>:failures (15 min)
+  alt 5th failure
+    AC -> R : SET ...:locked (15 min)
+    AC --> UI : 423 Locked
+  else
+    AC --> UI : 401 Invalid email or password
+  end
+else account deactivated
+  AC --> UI : 403 Account deactivated
+else password correct
+  AC -> R : DEL failure counter
+  AC -> DB : INSERT audit_log (LOGIN, IP address)
+  AC -> TS : issue(userId, role)
+  TS -> R : SET session:<id> (idle TTL 30 min)
+  TS --> AC : signed opaque token (HMAC-SHA256)
+  AC --> UI : 200 { token, user { id, name, role } }
+  UI -> UI : store token, open dashboard\nfor the user's role
+  UI --> U : Student / Teacher / Admin dashboard
+end
+
+== Every later request ==
+UI -> NG : GET /api/... (Authorization: Bearer token)
+NG -> AC : forward to the matching controller
+note over AC, TS
+  BearerTokenFilter runs first: TokenService.verify() checks the
+  signature and the Redis session (sliding 30 min), then loads the
+  active user from PostgreSQL. @PreAuthorize checks the role.
+end note
+@enduml

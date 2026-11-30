@@ -1,0 +1,140 @@
+[
+ [
+  "TC-01",
+  "FR-01",
+  "PASS",
+  "register 201, duplicate 409 (An account with this email already exists.), weak 'abc' 400, login after 200"
+ ],
+ [
+  "TC-02",
+  "FR-02",
+  "PASS",
+  "roles ['STUDENT', 'TEACHER', 'ADMIN']; slowest login 371 ms (<3 s); wrong password 401 'Invalid email or password.'"
+ ],
+ [
+  "TC-03",
+  "FR-03, SR-06",
+  "PASS",
+  "5 wrong: [401, 401, 401, 401, 423]; correct password then 423 'Account is temporarily locked after repeated '; 6 requests same IP: [401, 401, 401, 401, 423, 429]"
+ ],
+ [
+  "TC-04",
+  "FR-04",
+  "FAIL",
+  "POST /auth/password-reset -> 401: no password-reset feature or e-mail (SMTP) integration exists"
+ ],
+ [
+  "TC-05",
+  "FR-06, FR-08",
+  "PASS",
+  "duration 4/5/240/241 -> [400, 200, 200, 400]; saved DRAFT with 10 questions, negative 25%"
+ ],
+ [
+  "TC-06",
+  "FR-07",
+  "PASS",
+  "add MCQ 200, add T/F 200, edit marks 200, delete T/F 200, MCQ without correct option 400"
+ ],
+ [
+  "TC-07",
+  "FR-11",
+  "PASS",
+  "before window 409 'This exam has not started yet.'; inside 200; 2nd attempt 409 'You have used all of your attempts for this exam.'; after end 409 'This exam has ended.'"
+ ],
+ [
+  "TC-08",
+  "FR-12, SR-09",
+  "PASS",
+  "answer 15 s after end -> 409; attempt auto-submitted as TIMED_OUT with 3 saved answers kept"
+ ],
+ [
+  "TC-09",
+  "FR-08, FR-15, FR-16, FR-17",
+  "PASS",
+  "6C/2W/2U with 25% negative -> 5.5/10 = 55.0%, passed=True; result in 6 ms; edit after submit 409"
+ ],
+ [
+  "TC-10",
+  "NFR-02 only",
+  "PARTIAL",
+  "100-question exam evaluated and stored in 19 ms (score 100.0/100); 500/1,000-user JMeter/k6 load (NFR-01, NFR-04) not run"
+ ],
+ [
+  "TC-11",
+  "SR-05",
+  "PARTIAL",
+  "SQL-injection login -> 400 (no login); script saved as inert text; React renders text escaped. OWASP ZAP scan not run"
+ ],
+ [
+  "TC-12",
+  "SR-03",
+  "PASS",
+  "student POST /exams (valid) 403, (malformed) 400, GET /admin/users 403, other student's attempt 404 (no data returned); audit entries for denials: 0"
+ ],
+ [
+  "TC-13",
+  "SR-07",
+  "PASS",
+  "start-attempt payload (886 bytes) contains correct/answer-key fields: False"
+ ],
+ [
+  "TC-15",
+  "FR-13, NFR-07",
+  "PASS",
+  "5 answers saved immediately on change; re-fetch restores 5/5 with 1800 s remaining (browser offline/reconnect checked separately)"
+ ],
+ [
+  "TC-16",
+  "SR-01, SR-02",
+  "PARTIAL",
+  "stored hash prefix $2a$12$ (bcrypt cost 12), no plaintext. HTTPS/TLS and HTTP->HTTPS redirect are not configured in the provided deployment"
+ ],
+ [
+  "TC-17",
+  "FR-05",
+  "PARTIAL",
+  "create 200, change role 200, deactivate 200, deactivated login 403; DELETE user -> 405"
+ ],
+ [
+  "TC-18",
+  "FR-09, FR-10",
+  "PASS",
+  "group A sees before publish: False; after: True; group B sees: False"
+ ],
+ [
+  "TC-19",
+  "FR-21, SR-08",
+  "PARTIAL",
+  "logged actions ['EXAM_START', 'EXAM_SUBMIT', 'LOGIN', 'LOGOUT', 'USER_CREATE', 'USER_UPDATE']; without IP: ['EXAM_START', 'EXAM_SUBMIT', 'USER_CREATE', 'USER_UPDATE']; teacher reads log 403; edit/delete via API [404, 404]; table not DB-protected against UPDATE/DELETE"
+ ],
+ [
+  "TC-20",
+  "FR-18, FR-19",
+  "PASS",
+  "report avg/high/low/pass% = 5.5/5.5/5.5/100.0 (manual 5.5/5.5/5.5/100); CSV rows 1; admin totals match DB: True"
+ ],
+ [
+  "TC-21",
+  "FR-14, FR-20",
+  "PASS",
+  "two students get different question order: True; Q3 review flag kept True, answer kept True"
+ ],
+ [
+  "TC-22",
+  "SR-04",
+  "PASS",
+  "session idle TTL 1800 s in Redis (forced to expire for the test) -> 401; token after logout -> 401"
+ ],
+ [
+  "TC-23",
+  "SR-10",
+  "NOT RUN",
+  "OWASP ZAP and Dependency-Check scans have not been run on a release build"
+ ],
+ [
+  "TC-14",
+  "NFR-05, -06, -10",
+  "PARTIAL",
+  "Chrome + 360 px + axe scans pass (Playwright); Firefox/Edge/Safari and the 5-student usability session not done"
+ ]
+]

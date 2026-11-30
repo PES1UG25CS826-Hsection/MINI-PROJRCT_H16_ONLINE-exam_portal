@@ -1,0 +1,55 @@
+@startuml 12_system_workflow_diagram
+!include _style.iuml
+title Online Exam Portal — End-to-End System Workflow
+
+|Administrator|
+start
+:Sign in to the admin console;
+:Create teacher and student accounts\n(or students register themselves);
+
+|Teacher|
+:Build the question bank;
+:Create student groups and add students;
+:Create exam as DRAFT\n(duration, window, marks, negative marking);
+:Add questions and assign groups;
+:Publish the exam;
+
+|System|
+:Check publish rules\n(marks = total, group assigned,\nwindow not ended);
+:Show the exam to students\nin the assigned groups;
+
+|Student|
+:Sign in and open "My exams";
+:Start the exam inside its window;
+
+|System|
+:Create attempt and start the server timer;
+
+|Student|
+repeat
+  :Answer / mark for review;
+  |System|
+  :Autosave every answer\n(offline queue if the network drops);
+  |Student|
+repeat while (More questions and time left?) is (yes) not (no)
+
+|System|
+if (Student pressed Submit?) then (yes)
+  :Mark attempt SUBMITTED;
+else (time ran out)
+  :Scheduler auto-submits\n(TIMED_OUT);
+endif
+:Grade automatically\n(negative marking, pass / fail);
+:Store result and audit entry;
+
+|Student|
+:View score and answer review;
+
+|Teacher|
+:View exam report\n(average, high, low, pass rate);
+:Export results as CSV;
+
+|Administrator|
+:View portal overview and activity log;
+stop
+@enduml

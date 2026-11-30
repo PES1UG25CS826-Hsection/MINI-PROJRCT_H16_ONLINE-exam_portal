@@ -1,0 +1,48 @@
+@startuml 08_activity_diagram_student_takes_exam
+!include _style.iuml
+title Online Exam Portal — Activity Diagram: Student Takes an Exam
+
+|Student|
+start
+:Sign in;
+:Open "My exams"\n(Upcoming / Available / Completed);
+:Choose an available exam;
+:Click "Start exam";
+|System|
+if (Exam published and assigned\nto the student's group?) then (no)
+  :Show "not available";
+  stop
+endif
+if (Attempt already in progress?) then (yes)
+  :Resume attempt\n(timer keeps running);
+else (no)
+  if (Inside the exam window and\nattempts left?) then (no)
+    :Show reason\n(not started / ended / no attempts left);
+    stop
+  endif
+  :Create attempt (IN_PROGRESS);
+  :Start server-side timer;
+endif
+|Student|
+repeat
+  :Read question;
+  :Choose answer(s);
+  if (Unsure?) then (yes)
+    :Mark for review;
+  endif
+  |System|
+  :Autosave answer\n(queued offline if network fails);
+  |Student|
+repeat while (More questions and time left?) is (yes) not (no)
+|System|
+if (Submitted by the student?) then (yes)
+  :Status = SUBMITTED;
+else (time ran out)
+  :Scheduler auto-submits\nStatus = TIMED_OUT;
+endif
+:Grade answers\n(negative marking if set);
+:Save result (score, %, pass / fail);
+|Student|
+:View result and answer review;
+stop
+@enduml

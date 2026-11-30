@@ -16,19 +16,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.pes.exam.security.PortalPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.flywaydb.core.Flyway;
 
-@Testcontainers(disabledWithoutDocker = true)
 class ExamControllerPostgresTest {
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:15-alpine")
-            .withDatabaseName("exam_create_test").withUsername("exam_test").withPassword("test-only-password");
 
     private JdbcTemplate jdbc;
     private ExamController controller;
@@ -38,8 +29,7 @@ class ExamControllerPostgresTest {
 
     @BeforeEach
     void migrateAndInsertTeacher() {
-        DataSource dataSource = dataSource();
-        Flyway.configure().dataSource(dataSource).load().migrate();
+        DataSource dataSource = edu.pes.exam.support.PostgresTestDatabase.freshSchema();
         jdbc = new JdbcTemplate(dataSource);
         teacherId = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,email,password_hash,full_name,role) VALUES (?,?,?,'Issue Seven Teacher','TEACHER')",
@@ -77,19 +67,11 @@ class ExamControllerPostgresTest {
                 new BigDecimal("20"), new BigDecimal("24"));
 
         assertTrue(assertThrows(ResponseStatusException.class,
-                () -> controller.createExam(invalidWindow, teacher)).getReason().contains("end must be after"));
+                () -> controller.createExam(invalidWindow, teacher)).getReason().contains("end time must be after"));
         assertTrue(assertThrows(ResponseStatusException.class,
-                () -> controller.createExam(invalidPassing, teacher)).getReason().contains("cannot exceed total"));
+                () -> controller.createExam(invalidPassing, teacher)).getReason().contains("cannot be more than total"));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM exams WHERE created_by=?", Integer.class, teacherId));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE actor_id=?", Integer.class, teacherId));
-    }
-
-    private DataSource dataSource() {
-        PGSimpleDataSource source = new PGSimpleDataSource();
-        source.setURL(POSTGRES.getJdbcUrl());
-        source.setUser(POSTGRES.getUsername());
-        source.setPassword(POSTGRES.getPassword());
-        return source;
     }
 
     private ExamController.ExamRequest request(String title, String subject, int duration, Instant startsAt, Instant endsAt,
